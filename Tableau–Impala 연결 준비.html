@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tableau–Impala 연결 준비</title>
+<meta name="claude:search" content="Tableau Server(Linux)를 Cloudera Impala에 ODBC로 연결하기 위한 준비 가이드. LDAP, Kerberos Run As, Kerberos 위임 세 가지 인증 시나리오를 결정 흐름도와 동작 그림으로 비교하고, 고객 확인 질문과 준비 항목을 체크리스트로 체크하고 복사할 수 있습니다. 기술 사전 준비 문서이자 체크리스트입니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical prep document handed to a customer before a connection project
+   IDEA a Swiss railway timetable: one route from the first question to three platforms A, B, C
+   PICTURE the decision route drawn full width, each platform a black block you can jump to
+   COLOUR white ground, black ink, signal red for the first question and finished checks, one grey; night #0e0e0e
+   TYPE Archivo wide 800 for headings and numerals + Noto Sans KR for Korean text
+   LAYOUT title across the top under a thick rule, route full width, then compare table, scenarios, checklist */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f1f1f1);--grey:light-dark(#646464,#a2a2a2);--line:light-dark(#d6d6d6,#333);--tint:light-dark(#f2f2f2,#1a1a1a);--red:light-dark(#e4002b,#ff4d6a)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans KR","Archivo",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3,.num{font-family:"Archivo","Noto Sans KR",sans-serif;font-stretch:112%;letter-spacing:-.02em}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.08;font-weight:800;margin:0 0 14px;text-wrap:balance}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.1;font-weight:800;margin:0 0 12px;text-wrap:balance}
+h3{font-size:19px;line-height:1.25;font-weight:700;margin:0 0 8px}
+p{margin:0 0 12px;max-width:70ch}
+a{color:inherit;text-underline-offset:3px}
+.top{border-top:10px solid var(--ink)}
+.lede{font-size:18px;max-width:62ch}
+.lede b{color:var(--red)}
+.note{font-size:14px;color:var(--grey);max-width:80ch}
+.toc{display:flex;gap:6px 18px;overflow-x:auto;padding:12px 0 2px;margin-top:18px;border-top:1px solid var(--line);font-size:14px}
+.toc a{flex:none;text-decoration:none;font-weight:500;padding:6px 0}
+.toc a:hover{text-decoration:underline}
+.fig{position:relative;min-height:240px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;color:var(--ink);font-family:"Archivo","Noto Sans KR",sans-serif;font-stretch:112%}
+.fig svg text{paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.fig svg .rt text{stroke:none}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--grey);margin-top:10px;max-width:80ch}
+.rule{border-top:2px solid var(--ink)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+thead th{border-bottom:2px solid var(--ink);font-family:"Archivo","Noto Sans KR",sans-serif;font-stretch:112%;font-size:15px}
+tbody th{font-weight:700;white-space:nowrap}
+.sc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 48px;align-items:start}
+.sc+.sc{margin-top:8px}
+.tag{display:inline-grid;place-items:center;width:34px;height:34px;background:var(--ink);color:var(--bg);font-family:"Archivo",sans-serif;font-stretch:112%;font-weight:800;font-size:18px;margin-right:10px;vertical-align:-4px}
+ol.steps{padding:0;margin:0 0 14px;list-style:none;counter-reset:s}
+ol.steps li{counter-increment:s;padding-left:34px;position:relative;margin-bottom:8px}
+ol.steps li::before{content:counter(s);position:absolute;left:0;top:1px;width:24px;height:24px;border-radius:50%;background:var(--red);color:#fff;font:700 13px/24px "Archivo",sans-serif;text-align:center}
+ul.plain{margin:0 0 14px;padding-left:20px}
+ul.plain li{margin-bottom:6px}
+.warn{border-left:4px solid var(--red);padding:8px 14px;background:var(--tint);margin:0 0 14px;font-size:15px}
+.code{position:relative;margin:0 0 14px}
+pre{overflow-x:auto;background:var(--tint);padding:14px 16px;margin:0;font:13.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;border-top:2px solid var(--ink)}
+.cp{position:absolute;top:8px;right:8px}
+button{font:500 14px/1 "Noto Sans KR",sans-serif;min-height:44px;padding:0 16px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{background:var(--tint)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.cp{min-height:34px;padding:0 10px;font-size:13px;border-width:1px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 18px}
+.bar .sp{flex:1 1 20px}
+.prog{display:flex;align-items:center;gap:14px;margin:0 0 20px}
+.prog .num{font-size:clamp(30px,4vw,44px);font-weight:800;line-height:1;white-space:nowrap}
+.meter{flex:1;height:10px;background:var(--tint);border:1px solid var(--line)}
+.meter i{display:block;height:100%;background:var(--red);width:0;transition:width .3s}
+.ckg{margin-bottom:26px}
+.ckg h3{padding-bottom:6px;border-bottom:2px solid var(--ink)}
+.ckg ul{list-style:none;margin:0;padding:0}
+.ck{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;padding:10px 0;border-bottom:1px solid var(--line)}
+.ck label{display:flex;gap:12px;align-items:flex-start;cursor:pointer}
+.ck input[type=checkbox]{width:22px;height:22px;margin:2px 0 0;flex:none;accent-color:var(--red)}
+.ck b{font-weight:500;display:block}
+.ck small{display:block;color:var(--grey);font-size:14px;margin-top:2px}
+.ck input:checked+span b{text-decoration:line-through;text-decoration-color:var(--red);text-decoration-thickness:2px}
+.meta{display:flex;gap:6px;align-items:flex-start;white-space:nowrap;font-size:13px}
+.who{padding:2px 8px;border:1px solid var(--ink)}
+.who.c{background:var(--ink);color:var(--bg)}
+.tags{color:var(--grey);padding:3px 0}
+.ans{grid-column:1/-1;margin-left:34px;font:16px "Noto Sans KR",sans-serif;padding:8px 10px;border:1px solid var(--grey);background:var(--bg);color:var(--ink);min-height:44px}
+#out{width:100%;min-height:160px;font:13px/1.5 ui-monospace,Consolas,monospace;margin-top:10px;display:none}
+.status{font-size:14px;color:var(--grey)}
+ol.src{padding-left:20px;font-size:15px}
+ol.src li{margin-bottom:6px}
+@media(max-width:860px){.sc{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack th,.stack td{border:0;padding:3px 0}.stack td{display:flex;justify-content:space-between;gap:12px;text-align:right}.stack td::before{content:attr(data-l);font-weight:700;text-align:left}.ck{grid-template-columns:minmax(0,1fr)}.meta{margin-left:34px}.ans{margin-left:0}}
+@media(prefers-reduced-motion:reduce){.meter i{transition:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band top"><div class="wrap">
+<h1>Tableau Server ↔ Impala 연결 준비 가이드</h1>
+<p class="lede">인증 방식은 <b>고객의 Kerberos KDC가 Active Directory인지</b>로 갈립니다. AD면 Kerberos(B 또는 C), MIT Kerberos이거나 Kerberos를 쓰지 않으면 LDAP(A)입니다. Tableau Server on Linux는 MIT Kerberos를 지원하지 않습니다.</p>
+<p class="note">대상: Tableau Server(Red Hat Linux) → Cloudera ODBC 드라이버 → Impala. 아직 확인하지 못한 것: Tableau 드라이버 다운로드 페이지의 권장 드라이버 버전(접속 차단으로 열람 못함), 그리고 RHEL 8·9를 지원하는 드라이버 버전.</p>
+<nav class="toc" aria-label="목차"><a href="#route">결정 흐름</a><a href="#compare">시나리오 비교</a><a href="#s-a">A · LDAP</a><a href="#s-b">B · Run As</a><a href="#s-c">C · 위임</a><a href="#common">공통 설치</a><a href="#check">체크리스트</a><a href="#terms">용어</a><a href="#src">출처</a></nav>
+</div></header>
+
+<section class="band" id="route" style="padding-top:0"><div class="wrap">
+<figure>
+<div class="fig" style="height:330px"><svg id="f-decide" role="img" aria-label="KDC가 AD가 아니면 A LDAP. AD이면서 사용자별 권한이 필요 없으면 B Kerberos Run As, 필요하면 C Kerberos 위임."></svg></div>
+<figcaption>두 질문으로 시나리오가 정해집니다. 검은 블록을 누르면 해당 시나리오 설명으로 이동합니다.</figcaption>
+</figure>
+</div></section>
+
+<section class="band rule" id="compare"><div class="wrap">
+<h2>세 시나리오는 "Impala가 누구로 보이는가"가 다릅니다</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>항목</th><th>A · LDAP</th><th>B · Kerberos Run As</th><th>C · Kerberos 위임</th></tr></thead>
+<tbody>
+<tr><th>전제 조건</th><td>Impala에 LDAP 인증 활성화</td><td>KDC가 Active Directory</td><td>KDC가 AD, Tableau Server가 AD 도메인에 가입, 사용자 저장소가 AD</td></tr>
+<tr><th>MIT KDC 환경</th><td>사용 가능</td><td>지원 안 됨</td><td>지원 안 됨</td></tr>
+<tr><th>Impala에 보이는 사용자</th><td>입력한 LDAP 계정</td><td>서비스 계정 하나</td><td>각 Tableau 사용자 본인</td></tr>
+<tr><th>사용자별 데이터 권한</th><td>개인 계정을 입력하면 가능</td><td>불가 (모두 같은 권한)</td><td>가능</td></tr>
+<tr><th>고객 핵심 준비물</th><td>LDAP 계정, TLS 인증서</td><td>AD 서비스 계정, keytab, krb5.conf</td><td>B의 준비물 + AD 제한된 위임 설정</td></tr>
+<tr><th>작업량</th><td>적음</td><td>중간</td><td>많음 (AD 관리자 필요)</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band rule" id="s-a"><div class="wrap sc">
+<div>
+<h2><span class="tag">A</span>LDAP + TLS</h2>
+<p>사용자가 Tableau에 입력한(또는 데이터 원본에 저장된) 아이디·비밀번호를 Impala가 LDAP 서버에 확인합니다. Kerberos 인프라가 없어도 되므로 준비가 가장 가볍습니다.</p>
+<ol class="steps">
+<li>Tableau Server가 ODBC 드라이버로 아이디·비밀번호를 TLS로 암호화해 Impala에 보냅니다.</li>
+<li>Impala가 그 계정을 LDAP 서버(AD일 수도 있음)에 ldaps로 확인하고 쿼리를 실행합니다.</li>
+</ol>
+<div class="warn">Cloudera는 비밀번호가 평문으로 오가지 않도록 <b>클라이언트 ↔ Impala</b>, <b>Impala ↔ LDAP</b> 두 구간 모두 TLS를 쓰라고 안내합니다. 그래서 LDAP을 고르면 TLS 인증서 준비가 함께 따라옵니다.</div>
+<ul class="plain">
+<li>Tableau 연결 화면: Authentication = <b>LDAP</b>, Use SSL = <b>True</b>, 필요하면 SSL Server Cert에 PEM 지정</li>
+<li>드라이버 설정으로는 <code>AuthMech=User Name and Password</code>에 해당합니다. Cloudera 가이드는 LDAP이 켜지지 않은 Impala에서 이 방식을 쓰지 말라고 합니다.</li>
+<li>공유 계정 하나를 저장해 쓰면 Impala에는 모두 그 계정으로 보입니다. 이 경우 계정 비밀번호 만료 정책도 확인해야 합니다.</li>
+</ul>
+</div>
+<div>
+<figure><div class="fig"><svg id="f-a" role="img" aria-label="Tableau Server가 ID와 비밀번호를 TLS로 Impala에 보내고, Impala가 LDAP 서버에 확인한다."></svg></div>
+<figcaption>비밀번호는 Tableau Server에서 Impala를 거쳐 LDAP 서버까지 갑니다. 두 구간 모두 암호화가 필요한 이유입니다.</figcaption></figure>
+<h3 style="margin-top:20px">서버에서 먼저 해볼 연결 테스트 (예시 값)</h3>
+<div class="code"><button class="cp" type="button">복사</button><pre>[ODBC Data Sources]
+impala_ldap=Cloudera ODBC Driver for Impala 64-bit
+
+[impala_ldap]
+Driver=/opt/cloudera/impalaodbc/lib/64/libclouderaimpalaodbc64.so
+Host=impala.example.com
+Port=21050
+AuthMech=User Name and Password
+UID=tableau_svc
+PWD=********
+SSL=1
+TrustedCerts=/etc/pki/impala/ca.pem
+
+# 테스트: 성공하면 SQL&gt; 프롬프트가 나옵니다
+isql impala_ldap</pre></div>
+</div>
+</div></section>
+
+<section class="band rule" id="s-b"><div class="wrap sc">
+<div>
+<h2><span class="tag">B</span>Kerberos Run As (서비스 계정)</h2>
+<p>Tableau Server가 AD 서비스 계정의 keytab으로 Kerberos 티켓을 받아 Impala에 접속합니다. 모든 쿼리가 서비스 계정 권한으로 실행되므로, 사용자별 권한이 필요 없을 때 맞습니다.</p>
+<ol class="steps">
+<li>Tableau Server가 서비스 계정 keytab으로 AD KDC에서 티켓을 받습니다.</li>
+<li>그 티켓으로 Impala에 접속하고, Impala는 서비스 계정 권한으로 쿼리를 실행합니다.</li>
+</ol>
+<div class="warn">Tableau 문서: "MIT Kerberos is not supported." KDC가 MIT라면 이 시나리오는 쓸 수 없습니다. keytab은 AES-128 또는 AES-256으로 만들어야 합니다(RC4, 3DES는 지원되지 않음).</div>
+<ul class="plain">
+<li>서비스 계정(예: <code>tabsrv@EXAMPLE.COM</code>)은 Impala 대상 데이터를 읽을 권한이 있어야 합니다.</li>
+<li>멀티 노드면 keytab을 <b>모든 노드</b>에 같은 경로로 둡니다.</li>
+<li>드라이버에는 <code>AuthMech=Kerberos</code>, <code>KrbRealm</code>, <code>KrbFQDN</code>, <code>KrbServiceName</code>(보통 impala)이 들어갑니다.</li>
+</ul>
+</div>
+<div>
+<figure><div class="fig"><svg id="f-b" role="img" aria-label="Tableau Server가 keytab으로 AD KDC에서 티켓을 받고, 그 티켓으로 Impala에 서비스 계정으로 접속한다."></svg></div>
+<figcaption>Impala 입장에서는 접속자가 항상 서비스 계정 하나입니다.</figcaption></figure>
+<h3 style="margin-top:20px">Tableau Server 설정 (Run As 문서 기준)</h3>
+<div class="code"><button class="cp" type="button">복사</button><pre># 모든 노드에서: keytab 배치와 권한
+sudo mkdir -p /var/opt/tableau/tableau_server/keytab
+sudo cp -p tabsrv-runas.keytab /var/opt/tableau/tableau_server/keytab/
+sudo chgrp tableau /var/opt/tableau/tableau_server/keytab/tabsrv-runas.keytab
+sudo chmod g+r /var/opt/tableau/tableau_server/keytab/tabsrv-runas.keytab
+
+# 티켓 발급 확인
+kinit -kt /var/opt/tableau/tableau_server/keytab/tabsrv-runas.keytab tabsrv@EXAMPLE.COM
+klist
+
+# TSM 설정
+tsm configuration set -k features.RunAsAuthLinux -v true --force-keys
+tsm configuration set -k native_api.datasource_runas_principal -v tabsrv@EXAMPLE.COM --force-keys
+tsm configuration set -k native_api.datasource_runas_keytab_path -v /var/opt/tableau/tableau_server/keytab/tabsrv-runas.keytab --force-keys
+tsm pending-changes apply</pre></div>
+</div>
+</div></section>
+
+<section class="band rule" id="s-c"><div class="wrap sc">
+<div>
+<h2><span class="tag">C</span>Kerberos 위임 (사용자별)</h2>
+<p>사용자가 Tableau Server에 AD 계정으로 로그인하면, Tableau Server가 위임 권한으로 <b>그 사용자 이름의</b> 티켓을 받아 Impala에 접속합니다. Impala의 사용자별 권한(Ranger·Sentry)이 그대로 적용됩니다.</p>
+<ol class="steps">
+<li>사용자가 AD 계정으로 Tableau Server에 로그인합니다.</li>
+<li>Tableau Server가 위임 서비스 계정으로 AD KDC에 사용자 대신 Impala용 티켓을 요청합니다.</li>
+<li>사용자 본인의 티켓으로 Impala에 접속하고, 사용자 권한으로 쿼리가 실행됩니다.</li>
+</ol>
+<div class="warn">Tableau 문서: "Kerberos delegation requires Active Directory", "MIT Kerberos KDC is not supported". Tableau Server가 AD 도메인에 가입되어 있어야 합니다. 지원 데이터 원본 목록에 "Cloudera: Hive/Impala"가 들어 있습니다.</div>
+<ul class="plain">
+<li>AD에서 서비스 계정의 Delegation 탭에 <b>Trust this user for delegation to specified services only</b>와 <b>Use any authentication protocol</b>을 선택하고, Impala 서비스 SPN을 추가합니다.</li>
+<li>B의 준비물(AD 서비스 계정, AES keytab, krb5.conf)이 모두 필요합니다.</li>
+<li>Tableau가 Hive/Impala 위임용 커뮤니티 문서를 따로 안내합니다(출처 목록 참조).</li>
+<li>keytab 경로가 Run As 문서와 다릅니다(<code>/var/opt/keytab</code>). 적용할 때 버전별 문서로 확인하세요.</li>
+</ul>
+</div>
+<div>
+<figure><div class="fig"><svg id="f-c" role="img" aria-label="사용자가 Tableau Server에 로그인하고, Tableau Server가 AD KDC에서 사용자 대신 티켓을 받아 사용자 권한으로 Impala에 접속한다."></svg></div>
+<figcaption>Impala에는 실제 조회한 사용자가 보입니다. 대신 AD 쪽 위임 설정이 필요합니다.</figcaption></figure>
+<h3 style="margin-top:20px">Tableau Server 설정 (위임 문서 기준)</h3>
+<div class="code"><button class="cp" type="button">복사</button><pre># 모든 노드에서: keytab 배치와 권한
+sudo mkdir -p /var/opt/keytab
+sudo cp -p tabsrv-runas.keytab /var/opt/keytab
+sudo chgrp tableau /var/opt/keytab/tabsrv-runas.keytab
+sudo chmod g+r /var/opt/keytab/tabsrv-runas.keytab
+
+# TSM 설정 (--force-keys 오류가 나면 붙여서 다시 실행)
+tsm configuration set -k wgserver.delegation.enabled -v true
+tsm configuration set -k native_api.datasource_impersonation_runas_principal -v tabsrv@EXAMPLE.COM
+tsm configuration set -k native_api.datasource_impersonation_runas_keytab_path -v /var/opt/keytab/tabsrv-runas.keytab
+tsm configuration set -k native_api.protocol_transition_a_d_short_domain -v false
+tsm configuration set -k native_api.protocol_transition_uppercase_realm -v true
+tsm pending-changes apply
+
+# 웹 작성에서도 위임을 쓰려면
+tsm configuration set -k native_api.WebAuthoringAuthModeKerberosDelegation -v true
+tsm pending-changes apply</pre></div>
+</div>
+</div></section>
+
+<section class="band rule" id="common"><div class="wrap sc">
+<div>
+<h2>공통 설치: 모든 노드에 ODBC 드라이버</h2>
+<p>세 시나리오 모두 Tableau Server <b>모든 노드</b>에 Cloudera ODBC Connector for Apache Impala(64비트)가 필요합니다. 아래 요구사항은 드라이버 2.6.17 설치 가이드 기준입니다.</p>
+<ul class="plain">
+<li>설치에 root 권한 필요, 디스크 여유 50MB 이상</li>
+<li>ODBC 드라이버 관리자: unixODBC 2.2.14 이상</li>
+<li>cyrus-sasl, cyrus-sasl-gssapi, cyrus-sasl-plain 2.1.22-7 이상</li>
+<li>권장 Impala 버전: 2.8–3.3, CDH 6.0–6.3, CDP 7.0–7.1</li>
+<li>설치 위치: <code>/opt/cloudera/impalaodbc</code></li>
+</ul>
+<div class="warn">2.6.17 가이드의 지원 OS 목록에는 RHEL 7만 있습니다. 고객 서버가 RHEL 8·9라면 그 OS를 지원하는 최신 드라이버 버전을 확인해야 합니다.</div>
+<div class="code"><button class="cp" type="button">복사</button><pre># 모든 Tableau Server 노드에서, root로
+yum install unixODBC cyrus-sasl cyrus-sasl-gssapi cyrus-sasl-plain
+yum --nogpgcheck localinstall ClouderaImpalaODBC-[Version]-[Release].x86_64.rpm
+
+# Kerberos(B·C)를 쓰면 클라이언트도 설치
+yum install krb5-workstation</pre></div>
+</div>
+<div>
+<h3>Tableau 연결 화면에 들어갈 값</h3>
+<div class="scroll"><table class="stack">
+<thead><tr><th>항목</th><th>고객에게 받을 값</th></tr></thead>
+<tbody>
+<tr><th>Server / Port</th><td>Impala 데몬 또는 로드밸런서 FQDN, 기본 21050</td></tr>
+<tr><th>Authentication</th><td>None / LDAP / Integrated (Kerberos)</td></tr>
+<tr><th>Transport Mode</th><td>Binary 또는 HTTP</td></tr>
+<tr><th>Database</th><td>기본 데이터베이스 (선택)</td></tr>
+<tr><th>Use SSL</th><td>TLS 적용 여부</td></tr>
+<tr><th>SSL Server Cert</th><td>CA 인증서 PEM (선택, 없으면 서버가 신뢰하는 인증서 사용)</td></tr>
+<tr><th>Thrift Protocol</th><td>Impala 버전에 맞는 Thrift 프로토콜 버전</td></tr>
+</tbody></table></div>
+</div>
+</div></section>
+
+<section class="band rule" id="check"><div class="wrap">
+<h2>고객 확인 체크리스트</h2>
+<p>시나리오를 고르면 해당 항목만 보입니다. 체크 상태와 답변 메모는 이 브라우저에만 저장됩니다. 고객에게 보낼 때는 "텍스트로 복사"를 쓰세요.</p>
+<div class="bar" role="group" aria-label="시나리오 선택">
+<button type="button" data-f="all">전체</button><button type="button" data-f="a">A · LDAP</button><button type="button" data-f="b">B · Run As</button><button type="button" data-f="c">C · 위임</button>
+<span class="sp"></span>
+<button type="button" id="copy">텍스트로 복사</button><button type="button" id="reset">초기화</button>
+</div>
+<div class="prog"><span class="num" id="pn">0 / 0</span><div class="meter" aria-hidden="true"><i id="pm"></i></div><span class="status" id="st" aria-live="polite"></span></div>
+<div id="ck"></div>
+<textarea id="out" readonly aria-label="복사할 체크리스트 텍스트"></textarea>
+</div></section>
+
+<section class="band rule" id="terms"><div class="wrap">
+<h2>용어</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>약자·용어</th><th>뜻</th><th>이 문서에서의 의미</th></tr></thead>
+<tbody>
+<tr><th>KDC</th><td>Key Distribution Center</td><td>Kerberos 티켓을 발급하는 인증 서버</td></tr>
+<tr><th>AD</th><td>Active Directory</td><td>Microsoft 디렉터리 서비스. KDC가 내장되어 있음</td></tr>
+<tr><th>MIT Kerberos</th><td>MIT가 배포하는 Kerberos 구현</td><td>Hadoop 전용으로 따로 세운 KDC에 흔함. Tableau Server on Linux 미지원</td></tr>
+<tr><th>LDAP / ldaps</th><td>Lightweight Directory Access Protocol</td><td>아이디·비밀번호를 디렉터리 서버에 확인. ldaps는 TLS로 암호화한 LDAP</td></tr>
+<tr><th>TLS (SSL)</th><td>Transport Layer Security</td><td>통신 암호화. Tableau 화면의 "Use SSL"</td></tr>
+<tr><th>CA 인증서</th><td>Certificate Authority</td><td>Impala 서버 인증서를 발급한 기관의 인증서. PEM 파일로 받음</td></tr>
+<tr><th>keytab</th><td>Key table</td><td>Kerberos 계정의 키를 담은 파일. 비밀번호 없이 티켓을 받을 때 사용</td></tr>
+<tr><th>SPN</th><td>Service Principal Name</td><td>Kerberos에서 서비스를 가리키는 이름 (예: impala/호스트FQDN)</td></tr>
+<tr><th>Run As / 위임</th><td>RunAs, Delegation</td><td>서비스 계정 하나로 접속 / 사용자 대신 그 사용자 이름으로 접속</td></tr>
+<tr><th>CDP / CDH</th><td>Cloudera Data Platform / Cloudera Distribution including Apache Hadoop</td><td>Impala가 포함된 Cloudera 플랫폼 (CDH는 이전 세대)</td></tr>
+<tr><th>RHEL</th><td>Red Hat Enterprise Linux</td><td>Tableau Server가 설치된 OS</td></tr>
+<tr><th>ODBC / unixODBC</th><td>Open Database Connectivity</td><td>DB 연결 표준. unixODBC는 Linux용 드라이버 관리자</td></tr>
+<tr><th>TSM</th><td>Tableau Services Manager</td><td>Tableau Server 설정 명령줄 도구 (tsm)</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band rule" id="src"><div class="wrap">
+<h2>출처</h2>
+<ol class="src">
+<li><a href="https://help.tableau.com/current/pro/desktop/en-us/examples_apache_impala.htm">Tableau – Apache Impala 커넥터 (연결 정보, 인증 옵션)</a></li>
+<li><a href="https://help.tableau.com/current/server-linux/en-us/kerberos_runas_linux.htm">Tableau Server on Linux – Enable Kerberos Service Account Access (Run As, MIT 미지원)</a></li>
+<li><a href="https://help.tableau.com/current/server-linux/en-us/kerberos_delegation.htm">Tableau Server on Linux – Enable Kerberos Delegation (AD 필수, 지원 데이터 원본)</a></li>
+<li><a href="https://help.tableau.com/current/server-linux/en-us/kerberos_keytab.htm">Tableau Server on Linux – Understanding Keytab Requirements (AES 암호화)</a></li>
+<li><a href="https://community.tableau.com/s/question/0D54T00000CWdINSA1/enable-delegation-for-hiveimpala">Tableau Community – Enable Kerberos Delegation for Hive/Impala</a> (위임 문서가 안내하는 링크, 내용 미확인)</li>
+<li><a href="https://downloads.cloudera.com/connectors/ClouderaImpala_ODBC_2.6.17.1026/Cloudera-ODBC-Connector-for-Impala-Install-Guide.pdf">Cloudera ODBC Connector for Apache Impala 2.6.17 Install Guide (PDF)</a></li>
+<li><a href="https://docs.cloudera.com/cdp-private-cloud-base/7.3.2/impala-secure/topics/impala-ldap.html">Cloudera – Configuring LDAP Authentication for Impala</a></li>
+<li><a href="https://www.tableau.com/support/drivers">Tableau 드라이버 다운로드 페이지</a> (자동 열람이 차단되어 내용 미확인)</li>
+</ol>
+<p class="note">명령어의 계정 이름, 호스트, 경로는 예시 값입니다. 적용 전에 고객 환경의 Tableau Server 버전 문서로 다시 확인하세요.</p>
+</div></section>
+
+<script>
+{
+const FIGS={
+ 'f-decide':{bp:760,wide:{cols:3,rows:3,rh:100},narrow:{cols:2,rows:3,rh:118},
+  nodes:[
+   {id:'q1',k:'q',first:1,t:['KDC가 AD인가?'],w:[0,1],n:[0.5,0]},
+   {id:'q2',k:'q',t:['사용자별 권한이','필요한가?'],w:[1,0.5],n:[0,1]},
+   {id:'a',k:'r',t:['A','LDAP + TLS'],w:[2,2],n:[1,1],href:'#s-a'},
+   {id:'b',k:'r',t:['B','Kerberos Run As'],w:[2,0],n:[0,2],href:'#s-b'},
+   {id:'c',k:'r',t:['C','Kerberos 위임'],w:[2,1],n:[1,2],href:'#s-c'}],
+  edges:[['q1','q2','예'],['q1','a','아니오'],['q2','b','아니오'],['q2','c','예']]},
+ 'f-a':{bp:520,wide:{cols:3,rows:1,rh:150},narrow:{cols:1,rows:3,rh:104},
+  nodes:[
+   {id:'ts',k:'n',t:['Tableau Server','ODBC 드라이버'],w:[0,0],n:[0,0]},
+   {id:'im',k:'r',t:['Impala'],w:[1,0],n:[0,1]},
+   {id:'ld',k:'n',t:['LDAP 서버','(AD 가능)'],w:[2,0],n:[0,2]}],
+  edges:[['ts','im','1'],['im','ld','2']]},
+ 'f-b':{bp:520,wide:{cols:3,rows:1,rh:150},narrow:{cols:2,rows:2,rh:116},
+  nodes:[
+   {id:'kd',k:'n',t:['AD KDC'],w:[0,0],n:[0,1]},
+   {id:'ts',k:'n',t:['Tableau Server','서비스 계정 keytab'],w:[1,0],n:[0.5,0]},
+   {id:'im',k:'r',t:['Impala','서비스 계정 권한'],w:[2,0],n:[1,1]}],
+  edges:[['ts','kd','1'],['ts','im','2']]},
+ 'f-c':{bp:520,wide:{cols:3,rows:2,rh:120},narrow:{cols:2,rows:3,rh:110},
+  nodes:[
+   {id:'us',k:'n',t:['Tableau 사용자','AD 로그인'],w:[0,0],n:[0.5,0]},
+   {id:'ts',k:'n',t:['Tableau Server','위임 서비스 계정'],w:[1,0],n:[0.5,1]},
+   {id:'kd',k:'n',t:['AD KDC'],w:[1,1],n:[0,2]},
+   {id:'im',k:'r',t:['Impala','사용자 본인 권한'],w:[2,0],n:[1,2]}],
+  edges:[['us','ts','1'],['ts','kd','2'],['ts','im','3']]}
+};
+const draw=(svg,f,id)=>{
+ const W=svg.clientWidth;if(!W)return;
+ const wide=W>=f.bp,L=wide?f.wide:f.narrow,pad=8,H=L.rows*L.rh+pad*2;
+ if(svg.parentNode.style.height!==H+'px')svg.parentNode.style.height=H+'px';
+ const cw=(W-pad*2)/L.cols,bw=Math.min(cw*(wide?.64:.86),230),P={};
+ f.nodes.forEach(n=>{const g=wide?n.w:n.n;P[n.id]={x:pad+(g[0]+.5)*cw,y:pad+(g[1]+.5)*L.rh,w:bw,h:n.t.length*20+24,n}});
+ let s=`<defs><marker id="ah-${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>`;
+ f.edges.forEach(([a,b,l])=>{
+  const A=P[a],B=P[b];let o=wide?'h':'v';
+  if(o==='h'&&Math.abs(A.x-B.x)<1)o='v';
+  if(o==='v'&&Math.abs(A.y-B.y)<1)o='h';
+  let d,lx,ly,an;
+  if(o==='h'){const g=B.x>A.x?1:-1,sx=A.x+g*A.w/2,tx=B.x-g*B.w/2,xm=(sx+tx)/2;d=`M${sx} ${A.y}H${xm}V${B.y}H${tx}`;lx=(xm+tx)/2;ly=B.y-10;an='middle'}
+  else{const g=B.y>A.y?1:-1,sy=A.y+g*A.h/2,ty=B.y-g*B.h/2,ym=(sy+ty)/2;d=`M${A.x} ${sy}V${ym}H${B.x}V${ty}`;lx=B.x+10;ly=(ym+ty)/2+5;an='start'}
+  s+=`<path d="${d}" fill="none" stroke="currentColor" stroke-width="2" marker-end="url(#ah-${id})"/>`;
+  const num=/^\d$/.test(l);
+  s+=num?`<g class="rt"><circle cx="${an==='start'?lx+10:lx}" cy="${ly-5}" r="11" fill="var(--red)"/><text x="${an==='start'?lx+10:lx}" y="${ly}" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">${l}</text></g>`
+   :`<text x="${lx}" y="${ly}" text-anchor="${an}" font-size="14" font-weight="700" fill="var(--red)">${l}</text>`;
+ });
+ Object.values(P).forEach(p=>{
+  const n=p.n,r=n.k==='r',x=p.x-p.w/2,y=p.y-p.h/2;
+  const fill=r?'currentColor':n.k==='q'?'var(--bg)':'var(--tint)',stroke=n.first?'var(--red)':'currentColor',sw=n.first?3:r?0:n.k==='q'?2:1;
+  let g=`<rect x="${x}" y="${y}" width="${p.w}" height="${p.h}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+  const y0=p.y-(n.t.length-1)*10+5;
+  n.t.forEach((t,i)=>{const big=i===0;g+=`<text x="${p.x}" y="${y0+i*20}" text-anchor="middle" font-size="${big?15:13}" font-weight="${big?800:400}" fill="${r?'var(--bg)':'currentColor'}">${t}</text>`});
+  s+=n.href?`<a href="${n.href}" class="rt">${g}</a>`:`<g class="${r?'rt':''}">${g}</g>`;
+ });
+ svg.innerHTML=s;
+};
+const figObs=new ResizeObserver(es=>es.forEach(e=>draw(e.target,FIGS[e.target.id],e.target.id)));
+Object.keys(FIGS).forEach(id=>{const el=document.getElementById(id);if(el)figObs.observe(el)});
+
+document.querySelectorAll('.cp').forEach(b=>b.addEventListener('click',()=>{
+ const t=b.nextElementSibling.textContent;
+ navigator.clipboard.writeText(t).then(()=>{b.textContent='복사됨';setTimeout(()=>b.textContent='복사',1500)}).catch(()=>{b.textContent='직접 선택하세요'});
+}));
+
+const QS=[
+ {id:'q1',t:'Kerberos KDC가 Active Directory인가요, MIT Kerberos인가요?',d:'MIT이거나 Kerberos를 쓰지 않으면 A(LDAP). Tableau Server on Linux는 MIT Kerberos를 지원하지 않습니다.'},
+ {id:'q2',t:'Impala에서 사용자마다 다른 데이터 권한을 적용해야 하나요?',d:'필요 없으면 B(Run As) 또는 A의 공유 계정, 필요하면 C(위임) 또는 A의 개인 계정.'},
+ {id:'q3',t:'Impala, CDP/CDH, Tableau Server, RHEL 버전은 각각 무엇인가요?',d:'드라이버 2.6.17 가이드의 권장 범위: Impala 2.8–3.3, CDH 6.0–6.3, CDP 7.0–7.1, RHEL 7.'},
+ {id:'q4',t:'Impala에 TLS(SSL)가 적용되어 있나요? CA 인증서(PEM)를 받을 수 있나요?',d:'LDAP을 쓰면 사실상 필수입니다.'},
+ {id:'q5',t:'Impala 접속 주소는 데몬 직접인가요, 로드밸런서인가요? Transport는 Binary와 HTTP 중 무엇인가요?',d:'Tableau 연결 화면에 서버, 포트, Transport Mode, Thrift 버전을 입력합니다.'},
+ {id:'q6',t:'Tableau Server는 단일 노드인가요, 멀티 노드인가요?',d:'멀티 노드면 모든 노드에 드라이버와 keytab이 필요합니다.'},
+ {id:'q7',t:'Tableau Server 사용자 로그인은 AD, LDAP, 로컬 중 무엇인가요?',d:'C(위임)는 Tableau Server 사용자 저장소가 AD여야 합니다.'},
+ {id:'q8',t:'서버에서 yum 저장소를 쓸 수 있나요? (폐쇄망 여부)',d:'쓸 수 없으면 unixODBC, cyrus-sasl 패키지를 미리 받아 와야 합니다.'}
+].map(q=>({...q,w:'c',s:'abc'}));
+const G=[
+ {g:'먼저 확인할 질문',q:1,items:QS},
+ {g:'공통 준비 (모든 시나리오)',items:[
+  {id:'c1',w:'c',t:'Impala 서버 FQDN과 포트 전달',d:'기본 포트 21050. 로드밸런서가 있으면 그 주소.'},
+  {id:'c2',w:'c',t:'Tableau Server 모든 노드에서 Impala 포트로 방화벽 허용'},
+  {id:'c3',w:'c',t:'DNS 정방향·역방향 조회 확인',d:'Kerberos는 FQDN으로 서비스 principal을 찾습니다.'},
+  {id:'c4',w:'c',t:'드라이버 설치용 root(sudo) 권한 제공'},
+  {id:'c5',w:'b',t:'unixODBC 2.2.14 이상 설치'},
+  {id:'c6',w:'b',t:'cyrus-sasl, cyrus-sasl-gssapi, cyrus-sasl-plain 2.1.22-7 이상 설치'},
+  {id:'c7',w:'t',t:'Cloudera ODBC Connector for Impala 64비트 RPM을 모든 노드에 설치',d:'설치 위치 /opt/cloudera/impalaodbc'},
+  {id:'c8',w:'t',t:'고객 RHEL 버전을 지원하는 드라이버 버전 확인',d:'2.6.17 가이드의 지원 목록은 RHEL 7뿐입니다.'},
+  {id:'c9',w:'c',t:'테스트 계정과 테스트용 DB·테이블 조회 권한 준비',d:'Ranger·Sentry 권한 포함.'},
+  {id:'c10',w:'c',t:'(TLS 사용 시) Impala 서버 인증서의 CA 인증서 PEM 전달'},
+  {id:'c11',w:'t',t:'isql로 서버에서 직접 연결 테스트',d:'Tableau에서 연결하기 전에 드라이버 단계 문제를 분리합니다.'}].map(i=>({...i,s:'abc'}))},
+ {g:'A · LDAP',items:[
+  {id:'a1',w:'c',t:'Impala에 LDAP 인증이 켜져 있는지 확인'},
+  {id:'a2',w:'c',t:'클라이언트 ↔ Impala 구간 TLS 적용',d:'Cloudera는 평문 비밀번호 전송을 막기 위해 TLS를 쓰라고 안내합니다.'},
+  {id:'a3',w:'c',t:'Impala ↔ LDAP 구간 ldaps:// 적용'},
+  {id:'a4',w:'c',t:'접속 계정 방식 결정: 공유 서비스 계정 또는 사용자 개인 계정'},
+  {id:'a5',w:'c',t:'공유 서비스 계정을 쓰면 비밀번호 만료 정책 확인',d:'만료되면 연결과 추출 새로고침이 실패합니다.'},
+  {id:'a6',w:'t',t:'Tableau 연결: Authentication = LDAP, Use SSL = True로 테스트'}].map(i=>({...i,s:'a'}))},
+ {g:'Kerberos 공통 (B · C)',items:[
+  {id:'k1',w:'c',t:'KDC가 Active Directory인지 확인',d:'MIT Kerberos는 지원되지 않습니다.'},
+  {id:'k2',w:'c',t:'AD 서비스 계정 생성 (예: tabsrv@EXAMPLE.COM)',d:'Impala 대상 데이터 조회 권한 부여.'},
+  {id:'k3',w:'c',t:'서비스 계정 keytab 발급 (AES-128 또는 AES-256)',d:'RC4, 3DES는 지원되지 않습니다.'},
+  {id:'k4',w:'b',t:'/etc/krb5.conf에 realm과 KDC 설정'},
+  {id:'k5',w:'b',t:'Kerberos 클라이언트 설치 (RHEL: krb5-workstation)'},
+  {id:'k6',w:'c',t:'Impala 서비스 principal 정보 전달',d:'서비스 이름(보통 impala), Impala 호스트 FQDN, realm.'},
+  {id:'k7',w:'t',t:'모든 노드에 keytab 배치 후 tableau 그룹 읽기 권한 부여'},
+  {id:'k8',w:'t',t:'kinit -kt로 티켓 발급 후 isql로 연결 테스트'}].map(i=>({...i,s:'bc'}))},
+ {g:'B · Run As 전용',items:[
+  {id:'b1',w:'c',t:'모든 조회가 서비스 계정 권한으로 실행되는 것에 고객 동의'},
+  {id:'b2',w:'t',t:'tsm Run As 설정 3개 적용 후 pending-changes apply'}].map(i=>({...i,s:'b'}))},
+ {g:'C · 위임 전용',items:[
+  {id:'d1',w:'c',t:'Tableau Server 서버를 AD 도메인에 가입'},
+  {id:'d2',w:'c',t:'Tableau Server 사용자 저장소(identity store)를 AD로 구성'},
+  {id:'d3',w:'c',t:'AD 서비스 계정에 제한된 위임 설정',d:'Delegation 탭: "Trust this user for delegation to specified services only" + "Use any authentication protocol", Impala SPN 추가.'},
+  {id:'d4',w:'c',t:'Impala에 사용자별 권한 준비 (AD 계정 기준)'},
+  {id:'d5',w:'t',t:'tsm 위임 설정 적용 후 pending-changes apply'},
+  {id:'d6',w:'t',t:'서로 다른 사용자 두 명으로 조회해 권한 차이 확인'}].map(i=>({...i,s:'c'}))}
+];
+const WHO={c:'고객',t:'구축팀',b:'공동'},SN={a:'A',b:'B',c:'C'},FN={all:'전체',a:'A · LDAP',b:'B · Run As',c:'C · 위임'};
+const KEY='tableau-impala-prep-v1';
+let st={chk:{},ans:{},f:'all'};
+try{const v=JSON.parse(localStorage.getItem(KEY)||'{}');st={chk:v.chk||{},ans:v.ans||{},f:FN[v.f]?v.f:'all'}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+const vis=i=>st.f==='all'||i.s.includes(st.f);
+const box=document.getElementById('ck'),pn=document.getElementById('pn'),pm=document.getElementById('pm'),stEl=document.getElementById('st'),out=document.getElementById('out');
+const prog=()=>{const all=G.flatMap(g=>g.items.filter(vis)),done=all.filter(i=>st.chk[i.id]).length;pn.textContent=done+' / '+all.length;pm.style.width=(all.length?done/all.length*100:0)+'%'};
+const render=()=>{
+ box.innerHTML=G.map(g=>{const its=g.items.filter(vis);if(!its.length)return'';
+  return `<section class="ckg"><h3>${g.g}</h3><ul>${its.map(i=>`<li class="ck"><label><input type="checkbox" id="ck-${i.id}" data-id="${i.id}"><span><b>${i.t}</b>${i.d?`<small>${i.d}</small>`:''}</span></label><span class="meta"><span class="who ${i.w==='c'?'c':''}">${WHO[i.w]}</span>${g.q?'':`<span class="tags">${[...i.s].map(x=>SN[x]).join(' ')}</span>`}</span>${g.q?`<input class="ans" id="ans-${i.id}" data-id="${i.id}" placeholder="고객 답변 메모" aria-label="답변 메모">`:''}</li>`).join('')}</ul></section>`}).join('');
+ box.querySelectorAll('input[type=checkbox]').forEach(c=>c.checked=!!st.chk[c.dataset.id]);
+ box.querySelectorAll('.ans').forEach(a=>a.value=st.ans[a.dataset.id]||'');
+ document.querySelectorAll('[data-f]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.f===st.f)));
+ prog();
+};
+box.addEventListener('change',e=>{const c=e.target;if(c.type!=='checkbox')return;if(c.checked)st.chk[c.dataset.id]=1;else delete st.chk[c.dataset.id];save();prog()});
+box.addEventListener('input',e=>{const a=e.target;if(!a.classList.contains('ans'))return;st.ans[a.dataset.id]=a.value;save()});
+document.querySelectorAll('[data-f]').forEach(b=>b.addEventListener('click',()=>{st.f=b.dataset.f;save();render()}));
+document.getElementById('reset').addEventListener('click',()=>{
+ const b=document.getElementById('reset');
+ if(b.dataset.arm!=='1'){b.dataset.arm='1';b.textContent='정말 초기화?';setTimeout(()=>{b.dataset.arm='';b.textContent='초기화'},3000);return}
+ st.chk={};st.ans={};save();render();b.dataset.arm='';b.textContent='초기화';stEl.textContent='초기화했습니다';
+});
+document.getElementById('copy').addEventListener('click',()=>{
+ const lines=['Tableau Server ↔ Impala 연결 준비 체크리스트 (시나리오: '+FN[st.f]+')',''];
+ G.forEach(g=>{const its=g.items.filter(vis);if(!its.length)return;lines.push('■ '+g.g);
+  its.forEach(i=>{lines.push((st.chk[i.id]?'[x] ':'[ ] ')+i.t+' (담당: '+WHO[i.w]+')');if(i.d)lines.push('    - '+i.d);if(g.q)lines.push('    답변: '+(st.ans[i.id]||''))});lines.push('')});
+ const t=lines.join('\n');
+ navigator.clipboard.writeText(t).then(()=>{stEl.textContent='복사했습니다';out.style.display='none'}).catch(()=>{out.value=t;out.style.display='block';out.focus();out.select();stEl.textContent='아래 글을 선택해 복사하세요'});
+});
+render();
+}
+</script>
+</body>
+</html>
